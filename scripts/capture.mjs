@@ -24,6 +24,48 @@ const LASTRUN_PATH = 'data/last_run.json';
 const CUM_PATH = `data/cumulative_${EVENT_NAME.replace(/\s+/g, '_')}.csv`;
 const WATCH_PATH = 'watch_list.txt';
 
+// ── 이벤트 페이지 원본·LIVE 배너 저장 (2026-12-03) ───────────────────────────
+// 이벤트 페이지는 종료와 함께 닫혀(2611 실측: alert 뒤 홈으로 이동) 종료 뒤에는 라이브 편성을 주소로 받을 수 없다.
+// 매일 스크린샷을 찍는 자리에서 ①페이지 원본 HTML ②live.qoo10 링크(배너) 목록 ③배너 이미지를 같이 남긴다.
+// 어떤 실패도 스크린샷·랭킹 수집을 막지 않게 전부 try/catch 안에서 한다. write=false(debug)는 건수만 로그.
+const EVENT_KEY = EVENT_NAME.replace(/\s+/g, '_');
+const saveEventExtras = async (page, date, write) => {
+  try {
+    const html = await page.content();
+    const items = await page.evaluate(() => [...document.querySelectorAll('a[href*="live.qoo10"]')].map((a) => {
+      const img = a.querySelector('img');
+      const card = a.closest('li, [class*="slide"], [class*="item"], [class*="card"]') || a;
+      return {
+        href: a.href,
+        img: img ? (img.currentSrc || img.src || img.getAttribute('data-src') || '') : '',
+        alt: img ? (img.alt || '') : '',
+        text: (card.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 400),
+        html: (card.outerHTML || '').slice(0, 4000),
+      };
+    }));
+    console.log(`event extras: html ${html.length} chars, live links ${items.length} (${write ? 'saved' : 'dry'})`);
+    if (!write) return;
+    fs.mkdirSync('data/html', { recursive: true });
+    fs.writeFileSync(`data/html/event_${EVENT_KEY}_${date}.html.gz`, zlib.gzipSync(Buffer.from(html, 'utf8')));
+    fs.mkdirSync(`data/live/${EVENT_KEY}/img`, { recursive: true });
+    fs.writeFileSync(`data/live/${EVENT_KEY}/live_${date}.json`,
+      JSON.stringify({ event: EVENT_NAME, date, page_url: page.url(), count: items.length, items }, null, 1));
+    // 배너 이미지는 CDN 보존 기간을 모르므로 처음 보는 파일만 받아 둔다(이벤트당 최대 80장)
+    let saved = 0;
+    for (const src of [...new Set(items.map((x) => x.img).filter((s) => /^https?:/.test(s)))].slice(0, 80)) {
+      const name = decodeURIComponent(src.split('?')[0].split('/').pop() || '').replace(/[^\w.\-]/g, '_').slice(-120);
+      if (!name || fs.existsSync(`data/live/${EVENT_KEY}/img/${name}`)) continue;
+      try {
+        const res = await page.request.get(src, { timeout: 20000 });
+        if (res.ok()) { fs.writeFileSync(`data/live/${EVENT_KEY}/img/${name}`, await res.body()); saved++; }
+      } catch (e) { console.log(`live banner fetch failed: ${name}: ${e.message}`); }
+    }
+    console.log(`event extras: banner images newly saved ${saved}`);
+  } catch (e) {
+    console.log(`event extras skipped: ${e.message}`);
+  }
+};
+
 // ── 큐텐 혼잡 게이트 대응 (2026-08-28 메가와리 개시일 실측) ────────────────────
 // 개시 직후·타임세일 시각엔 사이트 전체가 wait-notice.qoo10.jp 대기 페이지로 리다이렉트돼
 // 랭킹 마크업이 아예 없다(17:46 정규·17:50 백업 두 실행 연속 셀렉터 타임아웃 → 그 시간대 유실).
@@ -314,6 +356,7 @@ try {
       quality: 80,
     });
     console.log(`screenshot saved: ${mainShot}`);
+    await saveEventExtras(page, t.date, true);
   } else if (mode === 'supple') {
     // 일회성: サプリ・ダイエット 누적 랭킹 회수. 이 카테고리는 랭킹 페이지 내 탭이 아니라
     // 별도 페이지 링크다(1차 시도에서 클릭 후 loadRankingData 소실로 판명, 2026-09-05).
@@ -444,6 +487,7 @@ try {
         };
       });
       console.log(`[debug:${label}] ` + JSON.stringify(info));
+      if (label === 'event') await saveEventExtras(page, 'debug', false); // 저장 없이 원본 길이·LIVE 링크 수만 로그
       if (label === 'ranking') {
         const sample = await page.evaluate(() => {
           const cont = document.querySelector('.list_v2_rank');
