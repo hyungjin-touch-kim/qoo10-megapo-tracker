@@ -5,8 +5,9 @@
 # CSV '자사상품여부'에 섹션명(자사/계열) 기록 + 브랜드당 "하루 최고 순위 갱신 시점" 스크린샷 1장.
 
 # ── 우선 매칭: 점포명이 자사 토큰과 겹치는 계열 항목은 여기(위쪽)에 둘 것 ──
+# (2026-12-04) dailybeauty 토큰을 점포명 전체로 좁힘 — "daily beauty"만으로는 타사 점포 【公式】LG Daily Beauty(ドミナス)가 계열로 찍혔다(2609 39행·2611 26행 라벨 해제).
 [계열]
-dailybeauty: daily beauty, hair & beauty, hair &amp; beauty, ミジャンセン, mise en scene
+dailybeauty: amorepacific daily beauty, amorepacific hair & beauty, amorepacific hair &amp; beauty, ミジャンセン, mise en scene
 
 [자사]
 iope: アイオペ, iope
